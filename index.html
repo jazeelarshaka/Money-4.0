@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Money Tracker v10.1 (Email Sync)</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#6E9480">
+  <style>
+    :root {
+      --sage: #6E9480; --ink: #222B27; --muted: #5C6B64;
+      --bg: #F3F6F4; --card: #FFFFFF; --border: #DCE4DF; --danger: #B91C1C;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); padding: 16px; }
+    .wrap { max-width: 880px; margin: 0 auto; display: grid; gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    input, select, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+    button { border: none; font-weight: 600; cursor: pointer; background: var(--sage); color: #fff; }
+    button.sec { background: #E7ECE9; color: var(--ink); }
+    button.danger-out { background: #FEF2F2; color: var(--danger); border: 1px solid #FECACA; }
+    button.danger { background: var(--danger); color: #fff; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .chip { background: #EEF3F0; color: var(--ink); border: 1px solid var(--border); padding: 7px 11px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+    .chip.active { background: var(--sage); color: #fff; border-color: var(--sage); }
+    .list { display: grid; gap: 8px; margin-top: 10px; }
+    .item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .modal-backdrop[hidden] { display: none; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 16px; z-index: 999; }
+    .modal-card { width: 100%; max-width: 420px; background: #fff; border-radius: 14px; padding: 20px; }
+    .check-row { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <!-- Login Email & Profil Terpisah per Perangkat -->
+    <section class="card">
+      <div class="row">
+        <div>
+          <h1 style="margin:0;font-size:20px;">Money Tracker v10.1 (IDR)</h1>
+          <div class="muted" id="v101Meta">Belum login email</div>
+        </div>
+        <span class="muted" id="v101SyncStatus">Siap</span>
+      </div>
+
+      <div class="grid-2" style="margin-top:12px;">
+        <label class="muted">Email Akun (Sama di 2 HP)
+          <input id="v101Email" type="email" placeholder="keluarga@email.com" style="width:100%;margin-top:4px;">
+        </label>
+        <label class="muted">Profil Aktif HP Ini (Terpisah)
+          <select id="v101ProfileSelect" style="width:100%;margin-top:4px;"></select>
+        </label>
+      </div>
+
+      <div class="row" style="margin-top:10px;">
+        <input id="v101NewProfileName" type="text" placeholder="Buat profil baru (mis. Anak / Bendahara)">
+        <button type="button" class="sec" id="v101AddProfile">+ Profil</button>
+      </div>
+
+      <label class="muted" style="display:block;margin-top:10px;">Web App URL Apps Script (/exec)
+        <input id="v101ApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;margin-top:4px;">
+      </label>
+
+      <div class="actions">
+        <button type="button" class="sec" id="v101LoginBtn">Masuk &amp; Simpan</button>
+        <button type="button" id="v101SyncBtn">Sync Sekarang</button>
+        <button type="button" class="danger-out" id="v101OpenReset">Reset Saldo &amp; Tabungan</button>
+        <button type="button" class="sec" id="v101LogoutBtn">Keluar Email</button>
+      </div>
+      <div class="muted" id="v101DevicesInfo" style="margin-top:10px;"></div>
+    </section>
+
+    <!-- Dompet & Tabungan (Terhubung ke Profil Pembuat dalam 1 Email) -->
+    <section class="card">
+      <div class="row">
+        <h2 style="margin:0;font-size:16px;">Dompet &amp; Tabungan (IDR)</h2>
+        <div class="row">
+          <select id="v101WalletKind">
+            <option value="wallet">Dompet</option>
+            <option value="saving">Tabungan</option>
+          </select>
+          <input id="v101WalletName" type="text" placeholder="Nama (mis. BCA / Dana Darurat)">
+          <input id="v101WalletBal" type="number" placeholder="Saldo IDR" style="width:130px;">
+          <button type="button" id="v101AddWallet">+ Tambah</button>
+        </div>
+      </div>
+      <div class="list" id="v101WalletList"></div>
+    </section>
+
+    <!-- Input Transaksi (Semua Kategori Terlihat) -->
+    <section class="card">
+      <div class="row">
+        <h2 style="margin:0;font-size:16px;">Input Transaksi (IDR)</h2>
+        <select id="v101TxFilter">
+          <option value="ALL">Semua Profil di Email Ini</option>
+          <option value="MINE">Profil Aktif HP Ini</option>
+          <option value="OTHER">Profil Lain di Email Ini</option>
+        </select>
+      </div>
+
+      <div class="grid-2" style="margin-top:10px;">
+        <select id="v101TxWallet"></select>
+        <select id="v101TxType">
+          <option value="expense">Pengeluaran</option>
+          <option value="income">Pemasukan</option>
+        </select>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="row">
+          <span class="muted">Kategori (Semua Terlihat)</span>
+          <div class="row" style="gap:6px;">
+            <input id="v101CustomCatInput" type="text" placeholder="Kategori kustom baru" style="padding:7px 10px;">
+            <button type="button" class="sec" id="v101AddCustomCat" style="padding:7px 10px;">+ Kategori</button>
+          </div>
+        </div>
+        <div class="chips" id="v101CategoryChips"></div>
+      </div>
+
+      <div class="grid-2" style="margin-top:12px;">
+        <input id="v101TxAmount" type="number" placeholder="Nominal (IDR)">
+        <input id="v101TxNote" type="text" placeholder="Catatan">
+      </div>
+
+      <div class="actions">
+        <button type="button" id="v101AddTx">Simpan Transaksi</button>
+      </div>
+      <div class="list" id="v101TxList"></div>
+    </section>
+  </main>
+
+  <!-- Modal Reset Semua Saldo & Tabungan ke 0 -->
+  <div id="v101ResetModal" class="modal-backdrop" hidden role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 style="margin:0 0 6px;">Reset Semua Saldo &amp; Tabungan ke 0?</h3>
+      <p class="muted">Semua dompet dan tabungan dalam email ini akan menjadi 0 IDR lalu disinkronkan ke 2 perangkat.</p>
+      <label class="check-row">
+        <input type="checkbox" id="v101ResetChk">
+        <span>Saya paham semua saldo &amp; tabungan akan jadi 0 IDR</span>
+      </label>
+      <input id="v101ResetText" type="text" placeholder="Ketik RESET" style="width:100%;" autocomplete="off">
+      <div class="muted" id="v101ResetStatus" style="margin-top:8px;"></div>
+      <div class="actions" style="justify-content:flex-end;">
+        <button type="button" class="sec" id="v101ResetCancel">Batal</button>
+        <button type="button" class="danger" id="v101ResetConfirm" disabled>Reset &amp; Sync</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_PROFILES = [
+      { id: 'suami', name: 'Suami' },
+      { id: 'istri', name: 'Istri' }
+    ];
+
+    const EXPENSE_CATEGORIES = [
+      'Makanan & Minuman', 'Belanja Bulanan', 'Transportasi & BBM',
+      'Tagihan Listrik, Air & Internet', 'Cicilan & Hutang', 'Kesehatan & Obat',
+      'Pendidikan & Anak', 'Perawatan & Pakaian', 'Hiburan & Rekreasi',
+      'Keluarga, Hadiah & Sosial', 'Rumah & Perbaikan', 'Zakat & Sedekah',
+      'Pajak & Admin', 'Lain-lain'
+    ];
+
+    const INCOME_CATEGORIES = [
+      'Gaji', 'Bonus / THR', 'Usaha / Freelance', 'Hasil Investasi', 'Pemasukan Lain'
+    ];
+
+    const KEYS = {
+      email: 'mt_login_email_v10_1',
+      deviceId: 'mt_device_id_v10_1',
+      activeProfile: 'mt_active_profile_v10_1',
+      profiles: 'mt_profiles_v10_1',
+      apiUrl: 'mt_gas_url_v10_1',
+      wallets: 'mt_wallets_v10_1',
+      transactions: 'mt_transactions_v10_1',
+      devices: 'mt_devices_v10_1',
+      dirtyQueue: 'mt_dirty_queue_v10_1',
+      customCategories: 'mt_custom_categories_v10_1'
+    };
+
+    const loadJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
+    const saveJ = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+    const fmtIDR = (n) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(n || 0));
+
+    let selectedCategory = EXPENSE_CATEGORIES[0];
+
+    function getEmail() { return (localStorage.getItem(KEYS.email) || '').trim().toLowerCase(); }
+    function getDeviceId() {
+      let id = localStorage.getItem(KEYS.deviceId);
+      if (!id) { id = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase(); localStorage.setItem(KEYS.deviceId, id); }
+      return id;
+    }
+    function getProfiles() {
+      const saved = loadJ(KEYS.profiles, DEFAULT_PROFILES);
+      const map = new Map();
+      [...DEFAULT_PROFILES, ...(Array.isArray(saved) ? saved : [])].forEach((p) => {
+        if (p && p.id && p.name) map.set(p.id, p);
+      });
+      return [...map.values()];
+    }
+    function getActiveProfile() {
+      const profiles = getProfiles();
+      const saved = loadJ(KEYS.activeProfile, profiles[0]);
+      return profiles.find((p) => p.id === saved?.id) || profiles[0];
+    }
+
+    function mergeByUpdatedAt(localArr = [], remoteArr = []) {
+      const m = new Map();
+      [...localArr, ...remoteArr].forEach((x) => {
+        if (!x || !x.id) return;
+        const prev = m.get(x.id);
+        if (!prev || (Date.parse(x.updatedAt || 0) || 0) >= (Date.parse(prev.updatedAt || 0) || 0)) m.set(x.id, x);
+      });
+      return [...m.values()].filter((x) => !x.deleted);
+    }
+
+    function queueChange(kind, payload) {
+      const p = getActiveProfile();
+      const record = {
+        ...payload,
+        currency: 'IDR',
+        id: payload.id || ((kind === 'wallet' ? 'W-' : 'TX-') + Date.now() + '-' + Math.random().toString(36).slice(2, 5)),
+        profileId: payload.profileId || p.id,
+        profileName: payload.profileName || p.name,
+        updatedByProfile: p.name,
+        deviceId: getDeviceId(),
+        updatedAt: new Date().toISOString(),
+        deleted: Boolean(payload.deleted)
+      };
+      const key = kind === 'wallet' ? KEYS.wallets : KEYS.transactions;
+      saveJ(key, mergeByUpdatedAt(loadJ(key, []), [record]));
+      const q = loadJ(KEYS.dirtyQueue, []).filter((item) => !(item.kind === kind && item.record?.id === record.id));
+      q.push({ kind, record });
+      saveJ(KEYS.dirtyQueue, q);
+      return record;
+    }
+
+    function getAllCategories() {
+      const type = document.getElementById('v101TxType').value;
+      if (type === 'income') return INCOME_CATEGORIES;
+      const custom = loadJ(KEYS.customCategories, []);
+      const seen = new Set(EXPENSE_CATEGORIES.map((c) => c.toLowerCase()));
+      const extra = (Array.isArray(custom) ? custom : []).map((c) => String(c || '').trim()).filter((c) => c && !seen.has(c.toLowerCase()));
+      return [...EXPENSE_CATEGORIES, ...extra];
+    }
+
+    function renderCategoryChips() {
+      const cats = getAllCategories();
+      if (!cats.includes(selectedCategory)) selectedCategory = cats[0] || '';
+      const wrap = document.getElementById('v101CategoryChips');
+      wrap.innerHTML = cats.map((c) =>
+        `<button type="button" class="chip ${c === selectedCategory ? 'active' : ''}" data-cat="${c}">${c}</button>`
+      ).join('');
+      wrap.querySelectorAll('.chip').forEach((btn) => {
+        btn.onclick = () => { selectedCategory = btn.dataset.cat; renderCategoryChips(); };
+      });
+    }
+
+    async function syncByEmail() {
+      const email = getEmail();
+      const apiUrl = (localStorage.getItem(KEYS.apiUrl) || '').trim();
+      if (!email || !apiUrl) throw new Error('Isi Email Akun dan Web App URL (/exec) terlebih dahulu.');
+
+      const p = getActiveProfile();
+      const profiles = getProfiles();
+      const customCategories = loadJ(KEYS.customCategories, []);
+      document.getElementById('v101SyncStatus').textContent = 'Syncing...';
+
+      await fetch(apiUrl, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'setDevicePresence',
+          email,
+          device: { deviceId: getDeviceId(), profileId: p.id, profileName: p.name }
+        })
+      });
+
+      const q = loadJ(KEYS.dirtyQueue, []);
+      if (q.length || customCategories.length || profiles.length) {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'syncBatch',
+            email,
+            profiles,
+            customCategories,
+            wallets: q.filter((i) => i.kind === 'wallet').map((i) => i.record),
+            transactions: q.filter((i) => i.kind === 'tx').map((i) => i.record)
+          })
+        });
+        const j = await res.json();
+        if (j.ok) saveJ(KEYS.dirtyQueue, []);
+      }
+
+      const pull = await (await fetch(`${apiUrl}?email=${encodeURIComponent(email)}`)).json();
+      if (!pull.ok) throw new Error(pull.error || 'Gagal pull');
+
+      if (Array.isArray(pull.state?.profiles)) saveJ(KEYS.profiles, pull.state.profiles);
+      if (Array.isArray(pull.state?.customCategories)) {
+        saveJ(KEYS.customCategories, [...new Set([...customCategories, ...pull.state.customCategories])]);
+      }
+
+      saveJ(KEYS.wallets, mergeByUpdatedAt(loadJ(KEYS.wallets, []), pull.wallets || []));
+      saveJ(KEYS.transactions, mergeByUpdatedAt(loadJ(KEYS.transactions, []), pull.transactions || []));
+      saveJ(KEYS.devices, pull.devices || []);
+      renderAll();
+      document.getElementById('v101SyncStatus').textContent = `Tersinkron (${email})`;
+    }
+
+    function renderAll() {
+      const email = getEmail();
+      const p = getActiveProfile();
+      const profiles = getProfiles();
+      const wallets = loadJ(KEYS.wallets, []);
+      const txs = loadJ(KEYS.transactions, []);
+      const devices = loadJ(KEYS.devices, []);
+
+      document.getElementById('v101ProfileSelect').innerHTML = profiles
+        .map((pr) => `<option value="${pr.id}" ${pr.id === p.id ? 'selected' : ''}>${pr.name}</option>`).join('');
+
+      document.getElementById('v101Meta').textContent = email
+        ? `Email: ${email} · Profil HP Ini: ${p.name} · ${getDeviceId()}`
+        : `Belum login email · Profil HP Ini: ${p.name}`;
+
+      document.getElementById('v101DevicesInfo').textContent = devices.length
+        ? 'Perangkat di email ini: ' + devices.map((d) => `${d.profileName} (${d.deviceId})`).join(' | ')
+        : '';
+
+      document.getElementById('v101WalletList').innerHTML = wallets.map((w) => {
+        const kindLabel = w.kind === 'saving' ? 'Tabungan' : 'Dompet';
+        const owner = w.profileName || w.updatedByProfile || '-';
+        return `<div class="item"><div><strong>${w.name}</strong> <span class="muted">[${kindLabel} · Profil: ${owner}]</span></div><strong>${fmtIDR(w.balance)}</strong></div>`;
+      }).join('') || '<div class="muted">Belum ada dompet atau tabungan.</div>';
+
+      const walletMap = new Map(wallets.map((w) => [w.id, w]));
+      document.getElementById('v101TxWallet').innerHTML = wallets
+        .map((w) => `<option value="${w.id}">${w.name} (${w.profileName || 'Umum'})</option>`).join('');
+
+      const filter = document.getElementById('v101TxFilter').value;
+      const viewTx = txs.filter((t) => filter === 'MINE' ? t.profileId === p.id : filter === 'OTHER' ? t.profileId !== p.id : true);
+      document.getElementById('v101TxList').innerHTML = viewTx.map((t) => {
+        const wName = walletMap.get(t.walletId)?.name || 'Dompet';
+        return `<div class="item"><div><strong>${t.category || 'Tanpa Kategori'}</strong> · <span class="muted">${t.note || '-'}</span><div class="muted">Profil: ${t.profileName || '-'} · ${wName} · ${t.type}</div></div><strong>${fmtIDR(t.amount)}</strong></div>`;
+      }).join('') || '<div class="muted">Belum ada transaksi.</div>';
+
+      renderCategoryChips();
+    }
+
+    (() => {
+      document.getElementById('v101Email').value = getEmail();
+      document.getElementById('v101ApiUrl').value = localStorage.getItem(KEYS.apiUrl) || '';
+
+      document.getElementById('v101AddProfile').onclick = () => {
+        const name = document.getElementById('v101NewProfileName').value.trim();
+        if (!name) return;
+        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString().slice(-3);
+        const list = [...getProfiles(), { id, name }];
+        saveJ(KEYS.profiles, list);
+        saveJ(KEYS.activeProfile, { id, name });
+        document.getElementById('v101NewProfileName').value = '';
+        renderAll();
+      };
+
+      document.getElementById('v101LoginBtn').onclick = async () => {
+        const email = document.getElementById('v101Email').value.trim().toLowerCase();
+        const apiUrl = document.getElementById('v101ApiUrl').value.trim();
+        const pid = document.getElementById('v101ProfileSelect').value;
+        const chosen = getProfiles().find((p) => p.id === pid) || DEFAULT_PROFILES[0];
+        if (!email) return alert('Masukkan email terlebih dahulu.');
+        localStorage.setItem(KEYS.email, email);
+        localStorage.setItem(KEYS.apiUrl, apiUrl);
+        saveJ(KEYS.activeProfile, chosen);
+        renderAll();
+        try { await syncByEmail(); } catch (e) { alert(e.message); }
+      };
+
+      document.getElementById('v101LogoutBtn').onclick = () => {
+        localStorage.removeItem(KEYS.email);
+        renderAll();
+      };
+
+      document.getElementById('v101SyncBtn').onclick = () => syncByEmail().catch((e) => alert(e.message));
+      document.getElementById('v101TxType').onchange = () => { selectedCategory = getAllCategories()[0] || ''; renderCategoryChips(); };
+      document.getElementById('v101TxFilter').onchange = renderAll;
+
+      document.getElementById('v101AddCustomCat').onclick = () => {
+        const name = document.getElementById('v101CustomCatInput').value.trim();
+        if (!name) return;
+        const custom = loadJ(KEYS.customCategories, []);
+        if (!custom.includes(name)) { custom.push(name); saveJ(KEYS.customCategories, custom); }
+        selectedCategory = name;
+        document.getElementById('v101CustomCatInput').value = '';
+        renderCategoryChips();
+      };
+
+      document.getElementById('v101AddWallet').onclick = () => {
+        const kind = document.getElementById('v101WalletKind').value;
+        const name = document.getElementById('v101WalletName').value.trim();
+        const balance = Number(document.getElementById('v101WalletBal').value || 0);
+        if (!name) return;
+        queueChange('wallet', { kind, name, balance, deleted: false });
+        document.getElementById('v101WalletName').value = '';
+        document.getElementById('v101WalletBal').value = '';
+        renderAll();
+      };
+
+      document.getElementById('v101AddTx').onclick = () => {
+        const walletId = document.getElementById('v101TxWallet').value;
+        const type = document.getElementById('v101TxType').value;
+        const amount = Number(document.getElementById('v101TxAmount').value || 0);
+        const note = document.getElementById('v101TxNote').value.trim();
+        if (!walletId || amount <= 0) return;
+        const w = loadJ(KEYS.wallets, []).find((x) => x.id === walletId);
+        if (w) {
+          const delta = type === 'income' ? amount : -amount;
+          queueChange('wallet', { ...w, balance: Number(w.balance || 0) + delta, deleted: false });
+        }
+        queueChange('tx', { walletId, type, category: selectedCategory, amount, note, date: new Date().toISOString(), deleted: false });
+        document.getElementById('v101TxAmount').value = '';
+        document.getElementById('v101TxNote').value = '';
+        renderAll();
+      };
+
+      const modal = document.getElementById('v101ResetModal');
+      const chk = document.getElementById('v101ResetChk');
+      const txt = document.getElementById('v101ResetText');
+      const btnOk = document.getElementById('v101ResetConfirm');
+      const st = document.getElementById('v101ResetStatus');
+      const validate = () => { btnOk.disabled = !(chk.checked && txt.value.trim().toUpperCase() === 'RESET'); };
+
+      document.getElementById('v101OpenReset').onclick = () => { chk.checked = false; txt.value = ''; st.textContent = ''; validate(); modal.hidden = false; };
+      document.getElementById('v101ResetCancel').onclick = () => { modal.hidden = true; };
+      chk.onchange = txt.oninput = validate;
+      btnOk.onclick = async () => {
+        btnOk.disabled = true;
+        st.textContent = 'Mereset saldo & tabungan ke 0 IDR...';
+        try {
+          loadJ(KEYS.wallets, []).forEach((w) => queueChange('wallet', { ...w, balance: 0, deleted: false }));
+          renderAll();
+          await syncByEmail();
+          st.textContent = 'Selesai. Jalankan Sync di HP lain.';
+          setTimeout(() => { modal.hidden = true; }, 700);
+        } catch (e) { st.textContent = 'Gagal: ' + e.message; validate(); }
+      };
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
